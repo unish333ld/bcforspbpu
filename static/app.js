@@ -189,11 +189,13 @@ const setupCarousel = (carousel) => {
         return;
     }
 
-    const autoplayMs = 3800;
     let activeIndex = 0;
-    let autoplayDirection = 1;
-    const slideRatios = new Map();
-    let autoplayId = 0;
+    const clampIndex = (index) => Math.max(0, Math.min(index, slides.length - 1));
+    const isMobileViewport = () => window.matchMedia("(max-width: 63.99rem)").matches;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let trackingTouch = false;
+    let horizontalSwipeLocked = false;
 
     const updateButtons = () => {
         if (prevButton) {
@@ -206,7 +208,7 @@ const setupCarousel = (carousel) => {
     };
 
     const setActiveSlide = (index) => {
-        activeIndex = index;
+        activeIndex = clampIndex(index);
 
         slides.forEach((slide, slideIndex) => {
             const isActive = slideIndex === activeIndex;
@@ -225,146 +227,94 @@ const setupCarousel = (carousel) => {
         updateButtons();
     };
 
-    const scrollToSlide = (index) => {
-        const nextIndex = Math.max(0, Math.min(index, slides.length - 1));
-        const target = slides[nextIndex];
-        if (!target) {
-            return;
-        }
-
-        const left =
-            target.offsetLeft -
-            (scroller.clientWidth - target.clientWidth) / 2;
-
-        scroller.scrollTo({
-            left: Math.max(0, left),
-            behavior: prefersReducedMotion.matches ? "auto" : "smooth",
-        });
-    };
-
-    const runAutoplayStep = () => {
-        if (activeIndex >= slides.length - 1) {
-            autoplayDirection = -1;
-        } else if (activeIndex <= 0) {
-            autoplayDirection = 1;
-        }
-
-        const nextIndex = activeIndex + autoplayDirection;
-        scrollToSlide(nextIndex);
-    };
-
-    const startAutoplay = () => {
-        if (autoplayId || slides.length < 2) {
-            return;
-        }
-
-        autoplayId = window.setInterval(runAutoplayStep, autoplayMs);
-    };
-
-    const stopAutoplay = () => {
-        if (!autoplayId) {
-            return;
-        }
-
-        window.clearInterval(autoplayId);
-        autoplayId = 0;
-    };
-
     if (dotsWrap) {
+        dotsWrap.innerHTML = "";
         slides.forEach((slide, index) => {
             const dot = document.createElement("button");
             dot.type = "button";
             dot.setAttribute("aria-label", slide.querySelector("h3")?.textContent || `Слайд ${index + 1}`);
             dot.setAttribute("aria-selected", "false");
             dot.tabIndex = -1;
-            dot.addEventListener("click", () => scrollToSlide(index));
+            dot.addEventListener("click", () => setActiveSlide(index));
             dotsWrap.appendChild(dot);
         });
     }
 
-    prevButton?.addEventListener("click", () => scrollToSlide(activeIndex - 1));
-    nextButton?.addEventListener("click", () => scrollToSlide(activeIndex + 1));
-    carousel.addEventListener("mouseenter", stopAutoplay);
-    carousel.addEventListener("mouseleave", startAutoplay);
-    carousel.addEventListener("focusin", stopAutoplay);
-    carousel.addEventListener("focusout", startAutoplay);
-    document.addEventListener("visibilitychange", () => {
-        if (document.hidden) {
-            stopAutoplay();
+    scroller.addEventListener("touchstart", (event) => {
+        if (!isMobileViewport()) {
+            return;
+        }
+
+        if (event.touches.length !== 1) {
+            trackingTouch = false;
+            return;
+        }
+
+        trackingTouch = true;
+        horizontalSwipeLocked = false;
+        touchStartX = event.touches[0].clientX;
+        touchStartY = event.touches[0].clientY;
+    }, { passive: true });
+
+    scroller.addEventListener("touchmove", (event) => {
+        if (!isMobileViewport()) {
+            return;
+        }
+
+        if (!trackingTouch || event.touches.length !== 1) {
+            return;
+        }
+
+        const moveX = event.touches[0].clientX - touchStartX;
+        const moveY = event.touches[0].clientY - touchStartY;
+
+        if (Math.abs(moveX) > Math.abs(moveY) && Math.abs(moveX) > 10) {
+            horizontalSwipeLocked = true;
+            event.preventDefault();
+        }
+    }, { passive: false });
+
+    scroller.addEventListener("touchend", (event) => {
+        if (!isMobileViewport()) {
+            return;
+        }
+
+        if (!trackingTouch || event.changedTouches.length !== 1) {
+            return;
+        }
+
+        trackingTouch = false;
+
+        const endX = event.changedTouches[0].clientX;
+        const endY = event.changedTouches[0].clientY;
+        const deltaX = endX - touchStartX;
+        const deltaY = endY - touchStartY;
+        const horizontalThreshold = 44;
+
+        if (
+            !horizontalSwipeLocked ||
+            Math.abs(deltaX) < horizontalThreshold ||
+            Math.abs(deltaX) < Math.abs(deltaY)
+        ) {
+            return;
+        }
+
+        if (deltaX < 0) {
+            setActiveSlide(activeIndex + 1);
         } else {
-            startAutoplay();
+            setActiveSlide(activeIndex - 1);
         }
     });
 
-    if ("IntersectionObserver" in window) {
-        const slideObserver = new IntersectionObserver(
-            (entries) => {
-                entries.forEach((entry) => {
-                    const index = slides.indexOf(entry.target);
-                    if (index !== -1) {
-                        slideRatios.set(index, entry.isIntersecting ? entry.intersectionRatio : 0);
-                    }
-                });
+    prevButton?.addEventListener("click", () => {
+        setActiveSlide(activeIndex - 1);
+    });
 
-                const nextActive = [...slideRatios.entries()].sort((left, right) => right[1] - left[1])[0];
-                if (nextActive && nextActive[1] > 0.24) {
-                    setActiveSlide(nextActive[0]);
-                }
-            },
-            {
-                root: scroller,
-                threshold: [0.2, 0.45, 0.65, 0.85],
-                rootMargin: "0px -12% 0px -12%",
-            },
-        );
+    nextButton?.addEventListener("click", () => {
+        setActiveSlide(activeIndex + 1);
+    });
 
-        slides.forEach((slide) => slideObserver.observe(slide));
-    } else {
-        let frameId = 0;
-
-        const syncFromScroll = () => {
-            frameId = 0;
-            const scrollerLeft = scroller.scrollLeft;
-            const scrollerCenter = scrollerLeft + scroller.clientWidth / 2;
-            let nextActive = 0;
-            let smallestDelta = Number.POSITIVE_INFINITY;
-
-            slides.forEach((slide, index) => {
-                const slideCenter = slide.offsetLeft + slide.offsetWidth / 2;
-                const delta = Math.abs(slideCenter - scrollerCenter);
-                if (delta < smallestDelta) {
-                    smallestDelta = delta;
-                    nextActive = index;
-                }
-            });
-
-            setActiveSlide(nextActive);
-        };
-
-        scroller.addEventListener(
-            "scroll",
-            () => {
-                if (frameId) {
-                    return;
-                }
-
-                frameId = window.requestAnimationFrame(syncFromScroll);
-            },
-            { passive: true },
-        );
-    }
-
-    const initialIndex = Math.min(1, slides.length - 1);
-    setActiveSlide(initialIndex);
-    const initialSlide = slides[initialIndex];
-    if (initialSlide) {
-        const left =
-            initialSlide.offsetLeft -
-            (scroller.clientWidth - initialSlide.clientWidth) / 2;
-        scroller.scrollLeft = Math.max(0, left);
-    }
-
-    startAutoplay();
+    setActiveSlide(0);
 };
 
 document.querySelectorAll("[data-carousel]").forEach(setupCarousel);

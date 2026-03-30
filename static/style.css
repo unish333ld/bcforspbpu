@@ -685,6 +685,9 @@ button {
     display: grid;
     gap: 1.5rem;
     margin-top: 2rem;
+    max-inline-size: 100%;
+    overflow: hidden;
+    position: relative;
 }
 
 .snap-carousel__controls {
@@ -722,49 +725,43 @@ button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 3rem;
-    block-size: 3rem;
-    border: 0.0625rem solid rgba(255, 255, 255, 0.14);
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.03);
-    font-size: 1.2rem;
+    inline-size: 2rem;
+    block-size: 2rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: #ffffff;
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1;
     transition:
         transform 180ms ease,
-        border-color 180ms ease,
-        background-color 180ms ease,
+        color 180ms ease,
         opacity 180ms ease;
     cursor: pointer;
+    text-shadow: 0 0 0.5rem rgba(255, 255, 255, 0.22);
 }
 
 .carousel-button:hover,
 .carousel-button:focus-visible {
-    border-color: rgba(255, 255, 255, 0.24);
-    background: rgba(255, 255, 255, 0.07);
+    color: #ffffff;
+    opacity: 1;
 }
 
 .carousel-button:disabled {
-    opacity: 0.38;
+    opacity: 0.3;
     cursor: default;
     transform: none;
+    text-shadow: none;
 }
 
 .snap-carousel__scroller {
-    --slide-size: min(20rem, calc(100% - 1rem));
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: var(--slide-size);
-    gap: 1rem;
-    overflow-x: auto;
-    padding:
-        0.25rem
-        max(0.5rem, calc((100% - var(--slide-size)) / 2))
-        1rem;
-    scroll-snap-type: x mandatory;
-    scroll-padding-inline: max(0.5rem, calc((100% - var(--slide-size)) / 2));
-    scroll-behavior: smooth;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
+    position: relative;
+    display: block;
+    overflow: hidden;
+    padding: 0.25rem 0.25rem 1rem;
+    inline-size: 100%;
+    max-inline-size: 100%;
 }
 
 .snap-carousel__scroller::-webkit-scrollbar {
@@ -777,27 +774,36 @@ button {
 }
 
 .department-card {
-    position: relative;
+    position: absolute;
+    inset: 0;
     display: grid;
+    inline-size: 100%;
+    max-inline-size: 100%;
     min-height: clamp(28rem, 70vw, 35rem);
     overflow: clip;
     border: 0.0625rem solid var(--border);
     border-radius: clamp(1.5rem, 2vw, 2rem);
     background: rgba(10, 12, 12, 0.85);
-    scroll-snap-align: center;
-    scroll-snap-stop: always;
     transition:
         transform 320ms ease,
         border-color 320ms ease,
         box-shadow 320ms ease,
         opacity 320ms ease;
     box-shadow: var(--shadow-soft);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateX(1rem);
 }
 
 .department-card[data-current="true"] {
+    position: relative;
     border-color: var(--accent-line);
-    transform: translateY(-0.18rem);
+    transform: translateY(-0.18rem) translateX(0);
     box-shadow: var(--shadow-strong);
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
 }
 
 .department-card__media,
@@ -877,6 +883,10 @@ button {
 .events__layout {
     grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
     align-items: start;
+}
+
+.events .section-copy h2 {
+    line-height: 1.2;
 }
 
 .event-feature {
@@ -1081,18 +1091,6 @@ button {
     transform: translateY(0);
 }
 
-@media (min-width: 48rem) {
-    .snap-carousel__scroller {
-        --slide-size: min(26rem, calc(100% - 2rem));
-    }
-}
-
-@media (min-width: 72rem) {
-    .snap-carousel__scroller {
-        --slide-size: 30rem;
-    }
-}
-
 @media (max-width: 63.99rem) {
     :root {
         --header-height: 4.75rem;
@@ -1284,6 +1282,12 @@ button {
         justify-content: center;
     }
 
+    .snap-carousel,
+    .snap-carousel__scroller {
+        touch-action: pan-y;
+        overscroll-behavior-x: none;
+    }
+
     .faq-item summary {
         padding-right: 3rem;
     }
@@ -1330,6 +1334,47 @@ button {
         right: 0.5rem;
         bottom: 0.5rem;
         inline-size: calc(100% - 1rem);
+    }
+}
+
+@media (min-width: 64rem) {
+    .snap-carousel {
+        grid-template-columns: 3rem minmax(0, 1fr) 3rem;
+        column-gap: 0;
+        row-gap: 1rem;
+        align-items: center;
+    }
+
+    .snap-carousel__controls {
+        display: contents;
+    }
+
+    .snap-carousel__scroller {
+        grid-column: 1 / -1;
+        grid-row: 1;
+    }
+
+    .carousel-button[data-prev] {
+        grid-column: 1;
+        grid-row: 1;
+        justify-self: center;
+        align-self: center;
+        z-index: 2;
+        transform: translateX(-0.12rem);
+    }
+
+    .carousel-button[data-next] {
+        grid-column: 3;
+        grid-row: 1;
+        justify-self: center;
+        align-self: center;
+        z-index: 2;
+        transform: translateX(0.12rem);
+    }
+
+    .snap-carousel__dots {
+        grid-column: 1 / -1;
+        grid-row: 2;
     }
 }
 
