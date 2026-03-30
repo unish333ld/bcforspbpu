@@ -4,10 +4,110 @@ const siteNav = document.querySelector(".site-nav");
 const revealItems = [...document.querySelectorAll("[data-reveal]")];
 const yearNode = document.getElementById("year");
 const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const consentBanner = document.querySelector("[data-consent-banner]");
+const consentDismiss = document.querySelector("[data-consent-dismiss]");
+const CONSENT_NOTICE_KEY = "bc_privacy_notice_closed_v1";
+let metricsInitialized = false;
+
+const readStorage = (key) => {
+    try {
+        return window.localStorage.getItem(key);
+    } catch (_error) {
+        return null;
+    }
+};
+
+const writeStorage = (key, value) => {
+    try {
+        window.localStorage.setItem(key, value);
+    } catch (_error) {
+        // Ignore storage errors and continue with session behavior.
+    }
+};
 
 if (yearNode) {
     yearNode.textContent = String(new Date().getFullYear());
 }
+
+const updateCanonicalAndOg = () => {
+    const url = `${window.location.origin}${window.location.pathname}`;
+    const canonical = document.querySelector("link[rel='canonical']");
+    const ogUrl = document.querySelector("meta[property='og:url']");
+
+    if (canonical) {
+        canonical.setAttribute("href", url);
+    }
+
+    if (ogUrl) {
+        ogUrl.setAttribute("content", url);
+    }
+};
+
+updateCanonicalAndOg();
+
+const injectScript = (src) => {
+    if (!src || document.querySelector(`script[src="${src}"]`)) {
+        return;
+    }
+
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    document.head.appendChild(script);
+};
+
+const initYandexMetrika = () => {
+    const counterId = body?.dataset.ymId?.trim();
+    if (!counterId) {
+        return;
+    }
+
+    injectScript("https://mc.yandex.ru/metrika/tag.js");
+
+    window.ym =
+        window.ym ||
+        function ymShim() {
+            (window.ym.a = window.ym.a || []).push(arguments);
+        };
+    window.ym.l = Date.now();
+
+    window.ym(Number(counterId), "init", {
+        clickmap: true,
+        trackLinks: true,
+        accurateTrackBounce: true,
+        webvisor: false,
+    });
+};
+
+const initMetrics = () => {
+    if (metricsInitialized) {
+        return;
+    }
+
+    metricsInitialized = true;
+    initYandexMetrika();
+};
+
+initMetrics();
+
+const noticeIsClosed = readStorage(CONSENT_NOTICE_KEY) === "1";
+if (!noticeIsClosed && consentBanner) {
+    consentBanner.hidden = false;
+}
+
+consentDismiss?.addEventListener("click", () => {
+    if (consentBanner) {
+        consentBanner.hidden = true;
+    }
+
+    writeStorage(CONSENT_NOTICE_KEY, "1");
+});
+
+document.querySelectorAll("[data-placeholder-link='true']").forEach((link) => {
+    link.addEventListener("click", (event) => {
+        event.preventDefault();
+    });
+});
 
 const closeMenu = () => {
     body.classList.remove("nav-open");
@@ -89,8 +189,11 @@ const setupCarousel = (carousel) => {
         return;
     }
 
+    const autoplayMs = 3800;
     let activeIndex = 0;
+    let autoplayDirection = 1;
     const slideRatios = new Map();
+    let autoplayId = 0;
 
     const updateButtons = () => {
         if (prevButton) {
@@ -124,11 +227,47 @@ const setupCarousel = (carousel) => {
 
     const scrollToSlide = (index) => {
         const nextIndex = Math.max(0, Math.min(index, slides.length - 1));
-        slides[nextIndex].scrollIntoView({
+        const target = slides[nextIndex];
+        if (!target) {
+            return;
+        }
+
+        const left =
+            target.offsetLeft -
+            (scroller.clientWidth - target.clientWidth) / 2;
+
+        scroller.scrollTo({
+            left: Math.max(0, left),
             behavior: prefersReducedMotion.matches ? "auto" : "smooth",
-            inline: "center",
-            block: "nearest",
         });
+    };
+
+    const runAutoplayStep = () => {
+        if (activeIndex >= slides.length - 1) {
+            autoplayDirection = -1;
+        } else if (activeIndex <= 0) {
+            autoplayDirection = 1;
+        }
+
+        const nextIndex = activeIndex + autoplayDirection;
+        scrollToSlide(nextIndex);
+    };
+
+    const startAutoplay = () => {
+        if (autoplayId || slides.length < 2) {
+            return;
+        }
+
+        autoplayId = window.setInterval(runAutoplayStep, autoplayMs);
+    };
+
+    const stopAutoplay = () => {
+        if (!autoplayId) {
+            return;
+        }
+
+        window.clearInterval(autoplayId);
+        autoplayId = 0;
     };
 
     if (dotsWrap) {
@@ -145,6 +284,17 @@ const setupCarousel = (carousel) => {
 
     prevButton?.addEventListener("click", () => scrollToSlide(activeIndex - 1));
     nextButton?.addEventListener("click", () => scrollToSlide(activeIndex + 1));
+    carousel.addEventListener("mouseenter", stopAutoplay);
+    carousel.addEventListener("mouseleave", startAutoplay);
+    carousel.addEventListener("focusin", stopAutoplay);
+    carousel.addEventListener("focusout", startAutoplay);
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+            stopAutoplay();
+        } else {
+            startAutoplay();
+        }
+    });
 
     if ("IntersectionObserver" in window) {
         const slideObserver = new IntersectionObserver(
@@ -204,7 +354,17 @@ const setupCarousel = (carousel) => {
         );
     }
 
-    setActiveSlide(0);
+    const initialIndex = Math.min(1, slides.length - 1);
+    setActiveSlide(initialIndex);
+    const initialSlide = slides[initialIndex];
+    if (initialSlide) {
+        const left =
+            initialSlide.offsetLeft -
+            (scroller.clientWidth - initialSlide.clientWidth) / 2;
+        scroller.scrollLeft = Math.max(0, left);
+    }
+
+    startAutoplay();
 };
 
 document.querySelectorAll("[data-carousel]").forEach(setupCarousel);
