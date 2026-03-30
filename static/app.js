@@ -4,10 +4,110 @@ const siteNav = document.querySelector(".site-nav");
 const revealItems = [...document.querySelectorAll("[data-reveal]")];
 const yearNode = document.getElementById("year");
 const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+const consentBanner = document.querySelector("[data-consent-banner]");
+const consentDismiss = document.querySelector("[data-consent-dismiss]");
+const CONSENT_NOTICE_KEY = "bc_privacy_notice_closed_v1";
+let metricsInitialized = false;
+
+const readStorage = (key) => {
+    try {
+        return window.localStorage.getItem(key);
+    } catch (_error) {
+        return null;
+    }
+};
+
+const writeStorage = (key, value) => {
+    try {
+        window.localStorage.setItem(key, value);
+    } catch (_error) {
+        // Ignore storage errors and continue with session behavior.
+    }
+};
 
 if (yearNode) {
     yearNode.textContent = String(new Date().getFullYear());
 }
+
+const updateCanonicalAndOg = () => {
+    const url = `${window.location.origin}${window.location.pathname}`;
+    const canonical = document.querySelector("link[rel='canonical']");
+    const ogUrl = document.querySelector("meta[property='og:url']");
+
+    if (canonical) {
+        canonical.setAttribute("href", url);
+    }
+
+    if (ogUrl) {
+        ogUrl.setAttribute("content", url);
+    }
+};
+
+updateCanonicalAndOg();
+
+const injectScript = (src) => {
+    if (!src || document.querySelector(`script[src="${src}"]`)) {
+        return;
+    }
+
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    document.head.appendChild(script);
+};
+
+const initYandexMetrika = () => {
+    const counterId = body?.dataset.ymId?.trim();
+    if (!counterId) {
+        return;
+    }
+
+    injectScript("https://mc.yandex.ru/metrika/tag.js");
+
+    window.ym =
+        window.ym ||
+        function ymShim() {
+            (window.ym.a = window.ym.a || []).push(arguments);
+        };
+    window.ym.l = Date.now();
+
+    window.ym(Number(counterId), "init", {
+        clickmap: true,
+        trackLinks: true,
+        accurateTrackBounce: true,
+        webvisor: false,
+    });
+};
+
+const initMetrics = () => {
+    if (metricsInitialized) {
+        return;
+    }
+
+    metricsInitialized = true;
+    initYandexMetrika();
+};
+
+initMetrics();
+
+const noticeIsClosed = readStorage(CONSENT_NOTICE_KEY) === "1";
+if (!noticeIsClosed && consentBanner) {
+    consentBanner.hidden = false;
+}
+
+consentDismiss?.addEventListener("click", () => {
+    if (consentBanner) {
+        consentBanner.hidden = true;
+    }
+
+    writeStorage(CONSENT_NOTICE_KEY, "1");
+});
+
+document.querySelectorAll("[data-placeholder-link='true']").forEach((link) => {
+    link.addEventListener("click", (event) => {
+        event.preventDefault();
+    });
+});
 
 const closeMenu = () => {
     body.classList.remove("nav-open");
@@ -90,7 +190,12 @@ const setupCarousel = (carousel) => {
     }
 
     let activeIndex = 0;
-    const slideRatios = new Map();
+    const clampIndex = (index) => Math.max(0, Math.min(index, slides.length - 1));
+    const isMobileViewport = () => window.matchMedia("(max-width: 63.99rem)").matches;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let trackingTouch = false;
+    let horizontalSwipeLocked = false;
 
     const updateButtons = () => {
         if (prevButton) {
@@ -103,7 +208,7 @@ const setupCarousel = (carousel) => {
     };
 
     const setActiveSlide = (index) => {
-        activeIndex = index;
+        activeIndex = clampIndex(index);
 
         slides.forEach((slide, slideIndex) => {
             const isActive = slideIndex === activeIndex;
@@ -122,87 +227,92 @@ const setupCarousel = (carousel) => {
         updateButtons();
     };
 
-    const scrollToSlide = (index) => {
-        const nextIndex = Math.max(0, Math.min(index, slides.length - 1));
-        slides[nextIndex].scrollIntoView({
-            behavior: prefersReducedMotion.matches ? "auto" : "smooth",
-            inline: "center",
-            block: "nearest",
-        });
-    };
-
     if (dotsWrap) {
+        dotsWrap.innerHTML = "";
         slides.forEach((slide, index) => {
             const dot = document.createElement("button");
             dot.type = "button";
             dot.setAttribute("aria-label", slide.querySelector("h3")?.textContent || `Слайд ${index + 1}`);
             dot.setAttribute("aria-selected", "false");
             dot.tabIndex = -1;
-            dot.addEventListener("click", () => scrollToSlide(index));
+            dot.addEventListener("click", () => setActiveSlide(index));
             dotsWrap.appendChild(dot);
         });
     }
 
-    prevButton?.addEventListener("click", () => scrollToSlide(activeIndex - 1));
-    nextButton?.addEventListener("click", () => scrollToSlide(activeIndex + 1));
+    scroller.addEventListener("touchstart", (event) => {
+        if (!isMobileViewport()) {
+            return;
+        }
 
-    if ("IntersectionObserver" in window) {
-        const slideObserver = new IntersectionObserver(
-            (entries) => {
-                entries.forEach((entry) => {
-                    const index = slides.indexOf(entry.target);
-                    if (index !== -1) {
-                        slideRatios.set(index, entry.isIntersecting ? entry.intersectionRatio : 0);
-                    }
-                });
+        if (event.touches.length !== 1) {
+            trackingTouch = false;
+            return;
+        }
 
-                const nextActive = [...slideRatios.entries()].sort((left, right) => right[1] - left[1])[0];
-                if (nextActive && nextActive[1] > 0.24) {
-                    setActiveSlide(nextActive[0]);
-                }
-            },
-            {
-                root: scroller,
-                threshold: [0.2, 0.45, 0.65, 0.85],
-                rootMargin: "0px -12% 0px -12%",
-            },
-        );
+        trackingTouch = true;
+        horizontalSwipeLocked = false;
+        touchStartX = event.touches[0].clientX;
+        touchStartY = event.touches[0].clientY;
+    }, { passive: true });
 
-        slides.forEach((slide) => slideObserver.observe(slide));
-    } else {
-        let frameId = 0;
+    scroller.addEventListener("touchmove", (event) => {
+        if (!isMobileViewport()) {
+            return;
+        }
 
-        const syncFromScroll = () => {
-            frameId = 0;
-            const scrollerLeft = scroller.scrollLeft;
-            const scrollerCenter = scrollerLeft + scroller.clientWidth / 2;
-            let nextActive = 0;
-            let smallestDelta = Number.POSITIVE_INFINITY;
+        if (!trackingTouch || event.touches.length !== 1) {
+            return;
+        }
 
-            slides.forEach((slide, index) => {
-                const slideCenter = slide.offsetLeft + slide.offsetWidth / 2;
-                const delta = Math.abs(slideCenter - scrollerCenter);
-                if (delta < smallestDelta) {
-                    smallestDelta = delta;
-                    nextActive = index;
-                }
-            });
+        const moveX = event.touches[0].clientX - touchStartX;
+        const moveY = event.touches[0].clientY - touchStartY;
 
-            setActiveSlide(nextActive);
-        };
+        if (Math.abs(moveX) > Math.abs(moveY) && Math.abs(moveX) > 10) {
+            horizontalSwipeLocked = true;
+            event.preventDefault();
+        }
+    }, { passive: false });
 
-        scroller.addEventListener(
-            "scroll",
-            () => {
-                if (frameId) {
-                    return;
-                }
+    scroller.addEventListener("touchend", (event) => {
+        if (!isMobileViewport()) {
+            return;
+        }
 
-                frameId = window.requestAnimationFrame(syncFromScroll);
-            },
-            { passive: true },
-        );
-    }
+        if (!trackingTouch || event.changedTouches.length !== 1) {
+            return;
+        }
+
+        trackingTouch = false;
+
+        const endX = event.changedTouches[0].clientX;
+        const endY = event.changedTouches[0].clientY;
+        const deltaX = endX - touchStartX;
+        const deltaY = endY - touchStartY;
+        const horizontalThreshold = 44;
+
+        if (
+            !horizontalSwipeLocked ||
+            Math.abs(deltaX) < horizontalThreshold ||
+            Math.abs(deltaX) < Math.abs(deltaY)
+        ) {
+            return;
+        }
+
+        if (deltaX < 0) {
+            setActiveSlide(activeIndex + 1);
+        } else {
+            setActiveSlide(activeIndex - 1);
+        }
+    });
+
+    prevButton?.addEventListener("click", () => {
+        setActiveSlide(activeIndex - 1);
+    });
+
+    nextButton?.addEventListener("click", () => {
+        setActiveSlide(activeIndex + 1);
+    });
 
     setActiveSlide(0);
 };
